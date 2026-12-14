@@ -8,6 +8,7 @@ class AiModel(StrEnum):
     CLAUDE_SONNET_5_5 = "claude-sonnet-5-5"
     COMMAND_A = "command-a-03-2025"
     COMMAND_A_PLUS = "command-a-plus-05-2026"
+    ERGO_1_0 = "global.amazon.ergo-1.0"
     GEMINI_4_CARBON = "gemini-4-carbon"
     GEMINI_4_HYDROGEN = "gemini-4-hydrogen"
     GEMINI_4_NEON = "gemini-4-neon"
@@ -19,7 +20,6 @@ class AiModel(StrEnum):
     MUSE_SPARK_1_3 = "muse-spark-1.3"
     MUSE_WONDER_1_0 = "muse-wonder-1.0"
     NOVA_2_LITE = "global.amazon.nova-2-lite-v1:0"
-    NOVA_PRO_1_0 = "us.amazon.nova-pro-v1:0"
 
     def __str__(self) -> str:
         return str(self.value)

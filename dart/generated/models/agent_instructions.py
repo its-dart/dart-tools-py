@@ -32,8 +32,8 @@ class AgentInstructions:
             * `grok-4.20` - GROK_4_20
             * `muse-wonder-1.0` - MUSE_WONDER_1_0
             * `muse-spark-1.3` - MUSE_SPARK_1_3
+            * `global.amazon.ergo-1.0` - ERGO_1_0
             * `global.amazon.nova-2-lite-v1:0` - NOVA_2_LITE
-            * `us.amazon.nova-pro-v1:0` - NOVA_PRO_1_0
             * `command-a-plus-05-2026` - COMMAND_A_PLUS
             * `command-a-03-2025` - COMMAND_A
         thinking_level (AiThinkingLevel | Unset): * `none` - NONE
