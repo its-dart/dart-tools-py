@@ -19,8 +19,8 @@ class AgentInstructions:
     Attributes:
         markdown (str | Unset): The agent's instructions in markdown format.
         model (AiModel | Unset): * `auto` - AUTO
-            * `gpt-6.2-astra` - GPT_6_2_ASTRA
             * `gpt-6.2-sol` - GPT_6_2_SOL
+            * `gpt-6.3-astra` - GPT_6_3_ASTRA
             * `gpt-6-luna` - GPT_6_LUNA
             * `claude-fable-5-2` - CLAUDE_FABLE_5_2
             * `claude-opus-5-5` - CLAUDE_OPUS_5_5
