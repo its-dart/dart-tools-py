@@ -6,7 +6,6 @@ class LocalAgent(StrEnum):
     CLAUDE = "claude"
     CODEX = "codex"
     COPILOT = "copilot"
-    CURSOR = "cursor"
     DEVIN = "devin"
     GEMINI = "gemini"
     GROK = "grok"

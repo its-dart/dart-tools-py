@@ -19,16 +19,6 @@ class LocalAgentStreamingTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(local_agent.deduplicate_stream_events)
         self.assertTrue(local_agent.reassemble_stream_events)
 
-    def test_cursor_uses_stream_json(self) -> None:
-        local_agent = agent._LOCAL_AGENTS["cursor"]
-
-        self.assertIn("stream-json", local_agent.start_command)
-        self.assertIn("stream-json", local_agent.resume_command or ())
-        self.assertEqual(local_agent.output_mode, "jsonl")
-        self.assertFalse(local_agent.stream_response_keys)
-        self.assertFalse(local_agent.deduplicate_stream_events)
-        self.assertFalse(local_agent.reassemble_stream_events)
-
     def _prepare_claude_stream_events(self, values):
         local_agent = agent._LOCAL_AGENTS["claude"]
         stream_state = agent._StreamEventState(deduplicate_cumulative_events=True)
@@ -95,7 +85,6 @@ class LocalAgentStreamingTests(unittest.IsolatedAsyncioTestCase):
             "claude": ("--dangerously-skip-permissions",),
             "codex": ("--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check"),
             "copilot": ("--no-ask-user", "--allow-all"),
-            "cursor": ("--force",),
             "devin": ("--permission-mode", "dangerous", "--respect-workspace-trust", "false"),
             "gemini": ("--approval-mode", "yolo", "--skip-trust"),
             "opencode": ("--dangerously-skip-permissions",),
@@ -212,21 +201,14 @@ class LocalAgentStreamingTests(unittest.IsolatedAsyncioTestCase):
                 "  \u2022 Run 'gh auth login' to authenticate with the GitHub CLI",
             ]
         )
-        cursor_output = (
-            "Error: Authentication required. Please run 'agent login' first, or set CURSOR_API_KEY environment "
-            "variable."
-        )
 
         copilot_message = agent._LOCAL_AGENTS["copilot"].parse_failure_output("", copilot_output)
-        cursor_message = agent._LOCAL_AGENTS["cursor"].parse_failure_output("", cursor_output)
 
         self.assertEqual(agent._LOCAL_AGENTS["copilot"].failure_response_keys, ())
-        self.assertEqual(agent._LOCAL_AGENTS["cursor"].failure_response_keys, ())
         self.assertNotIn("\n", copilot_message)
         self.assertLessEqual(len(copilot_message), 300)
         self.assertTrue(copilot_message.startswith("Error: No authentication information found."))
         self.assertTrue(copilot_message.endswith("..."))
-        self.assertEqual(cursor_message, cursor_output)
 
     def test_unknown_json_failure_output_uses_generic_message(self) -> None:
         cases = {
@@ -251,18 +233,8 @@ class LocalAgentStreamingTests(unittest.IsolatedAsyncioTestCase):
     def test_unknown_json_failure_output_falls_back_to_plain_output(self) -> None:
         codex_stdout = agent.json.dumps({"type": "thread.started", "thread_id": "thread-1"})
         codex_stderr = "fatal: authentication required"
-        cursor_stdout = "\n".join(
-            [
-                agent.json.dumps({"type": "system", "session_id": "session-1"}),
-                "Authentication required. Please run 'agent login' first.",
-            ]
-        )
 
         self.assertEqual(agent._LOCAL_AGENTS["codex"].parse_failure_output(codex_stdout, codex_stderr), codex_stderr)
-        self.assertEqual(
-            agent._LOCAL_AGENTS["cursor"].parse_failure_output(cursor_stdout, ""),
-            "Authentication required. Please run 'agent login' first.",
-        )
 
     def test_attachment_request_headers_keep_auth_for_same_origin_urls(self) -> None:
         headers = {
@@ -324,19 +296,6 @@ class LocalAgentStreamingTests(unittest.IsolatedAsyncioTestCase):
 
     def test_claude_terminal_result_is_not_streamed_as_text_delta(self) -> None:
         local_agent = agent._LOCAL_AGENTS["claude"]
-
-        events = local_agent.events_from_value({"type": "result", "result": "final text", "session_id": "session-1"})
-        message, session_id = local_agent.parse_output(
-            '{"type":"result","result":"final text","session_id":"session-1"}',
-            "",
-        )
-
-        self.assertEqual(events, [])
-        self.assertEqual(message, "final text")
-        self.assertEqual(session_id, "session-1")
-
-    def test_cursor_terminal_result_is_not_streamed_as_text_delta(self) -> None:
-        local_agent = agent._LOCAL_AGENTS["cursor"]
 
         events = local_agent.events_from_value({"type": "result", "result": "final text", "session_id": "session-1"})
         message, session_id = local_agent.parse_output(
@@ -433,7 +392,6 @@ class LocalAgentStreamingTests(unittest.IsolatedAsyncioTestCase):
             "codex": {"type": "item.completed", "item": {"type": "reasoning", "text": "Check the tests."}},
             "opencode": {"type": "reasoning", "part": {"type": "reasoning", "text": "Check the tests."}},
             "grok": {"type": "thought", "data": "Check the tests."},
-            "cursor": {"type": "thinking", "subtype": "delta", "text": "Check the tests."},
         }
         for name, value in cases.items():
             with self.subTest(name=name):
@@ -998,168 +956,6 @@ class LocalAgentStreamingTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(prepared_events, events)
 
-    def test_cursor_stream_json_text_and_tool_events_are_normalized(self) -> None:
-        local_agent = agent._LOCAL_AGENTS["cursor"]
-
-        text_events = local_agent.events_from_value(
-            {
-                "type": "assistant",
-                "message": {"role": "assistant", "content": [{"type": "text", "text": "Cursor text"}]},
-                "session_id": "session-1",
-            }
-        )
-        call_events = local_agent.events_from_value(
-            {
-                "type": "tool_call",
-                "subtype": "started",
-                "call_id": "call-1",
-                "tool_call": {
-                    "tool": {"case": "shellToolCall", "value": {"args": {"command": "pwd"}}},
-                },
-                "session_id": "session-1",
-            }
-        )
-        result_events = local_agent.events_from_value(
-            {
-                "type": "tool_call",
-                "subtype": "completed",
-                "call_id": "call-1",
-                "tool_call": {
-                    "tool": {
-                        "case": "shellToolCall",
-                        "value": {"result": {"result": {"case": "success", "value": {"exitCode": 0}}}},
-                    },
-                },
-                "session_id": "session-1",
-            }
-        )
-
-        self.assertEqual(text_events, [{"kind": "text_delta", "text": "Cursor text"}])
-        self.assertEqual(
-            call_events,
-            [{"kind": "tool_call", "toolCallId": "call-1", "name": "Bash", "args": {"command": "pwd"}}],
-        )
-        self.assertEqual(
-            result_events,
-            [
-                {
-                    "kind": "tool_result",
-                    "toolCallId": "call-1",
-                    "name": "Bash",
-                    "result": {"result": {"case": "success", "value": {"exitCode": 0}}},
-                }
-            ],
-        )
-
-    async def test_cursor_buffers_thinking_deltas_and_preserves_adjacent_thoughts(self) -> None:
-        emitted_events = []
-        chunks = iter(
-            (
-                [
-                    {"type": "thinking", "subtype": "delta", "text": "Think"},
-                    {"type": "thinking", "subtype": "delta", "text": " "},
-                    {"type": "thinking", "subtype": "delta", "text": "carefully."},
-                ],
-                [
-                    {"type": "thinking", "subtype": "completed"},
-                    {"type": "thinking", "subtype": "delta", "text": "Think carefully."},
-                    {"type": "thinking", "subtype": "completed"},
-                    {"type": "thinking", "subtype": "delta", "text": ""},
-                    {"type": "thinking", "subtype": "completed"},
-                    {
-                        "type": "tool_call",
-                        "subtype": "started",
-                        "call_id": "call-1",
-                        "name": "Read",
-                        "args": {"path": "README.md"},
-                    },
-                    {"type": "assistant", "message": {"content": [{"type": "text", "text": "Done."}]}},
-                    {"type": "result", "result": "Done.", "session_id": "session-1"},
-                ],
-            )
-        )
-
-        async def read_stdout(size):
-            values = next(chunks, None)
-            if values is None:
-                return b""
-            self.assertNotIn("thinking", [event["kind"] for event in emitted_events])
-            return "".join(agent.json.dumps(value) + "\n" for value in values).encode()
-
-        process = Mock(
-            stdout=Mock(read=AsyncMock(side_effect=read_stdout)),
-            stderr=Mock(read=AsyncMock(return_value=b"")),
-            wait=AsyncMock(return_value=0),
-            returncode=0,
-        )
-
-        async def emit_event(event):
-            emitted_events.append(event)
-
-        with patch("dart.agent.asyncio.create_subprocess_exec", new=AsyncMock(return_value=process)):
-            result = await agent._LOCAL_AGENTS["cursor"].run("Think carefully", None, None, None, (), emit_event)
-
-        self.assertEqual(result, (True, "Done.", "session-1"))
-        self.assertEqual(
-            emitted_events,
-            [
-                {"kind": "thinking_delta", "text": "Think carefully."},
-                {"kind": "thinking", "detail": "Think carefully."},
-                {"kind": "thinking_delta", "text": "Think carefully."},
-                {"kind": "thinking", "detail": "Think carefully."},
-                {"kind": "tool_call", "toolCallId": "call-1", "name": "Read", "args": {"path": "README.md"}},
-                {"kind": "text_delta", "text": "Done."},
-            ],
-        )
-
-    async def test_cursor_flushes_unfinished_thinking_before_later_output_or_exit(self) -> None:
-        for returncode, stream_text in ((0, False), (1, False), (0, True)):
-            with self.subTest(returncode=returncode, stream_text=stream_text):
-                values = [
-                    {"type": "thinking", "subtype": "delta", "text": "Still "},
-                    {"type": "thinking", "subtype": "delta", "text": "thinking."},
-                ]
-                if stream_text:
-                    values.append({"type": "assistant", "message": {"content": [{"type": "text", "text": "Done."}]}})
-                if returncode == 0:
-                    values.append({"type": "result", "result": "Done.", "session_id": "session-1"})
-                stdout = "\n".join(agent.json.dumps(value) for value in values).encode()
-                process = Mock(
-                    stdout=Mock(read=AsyncMock(side_effect=[stdout, b""])),
-                    stderr=Mock(read=AsyncMock(side_effect=[b"Process failed.", b""])),
-                    wait=AsyncMock(return_value=returncode),
-                    returncode=returncode,
-                )
-                emit_event = AsyncMock()
-
-                with patch("dart.agent.asyncio.create_subprocess_exec", new=AsyncMock(return_value=process)):
-                    success, _, _ = await agent._LOCAL_AGENTS["cursor"].run(
-                        "Think carefully", None, None, None, (), emit_event
-                    )
-
-                self.assertEqual(success, returncode == 0)
-                events = [call.args[0] for call in emit_event.await_args_list]
-                expected_events = [
-                    {"kind": "thinking_delta", "text": "Still thinking."},
-                    {"kind": "thinking", "detail": "Still thinking."},
-                ]
-                if returncode == 0:
-                    expected_events.append({"kind": "text_delta", "text": "Done."})
-                self.assertEqual(events, expected_events)
-
-    def test_cursor_user_text_content_is_not_streamed_as_assistant_text(self) -> None:
-        local_agent = agent._LOCAL_AGENTS["cursor"]
-
-        events = local_agent.events_from_value(
-            {
-                "type": "user",
-                "message": {"role": "user", "content": [{"type": "text", "text": "User prompt"}]},
-                "session_id": "session-1",
-            }
-        )
-
-        self.assertEqual(events, [])
-
     def test_copilot_uses_only_final_answer_messages_as_response_text(self) -> None:
         local_agent = agent._LOCAL_AGENTS["copilot"]
         output = "\n".join(
@@ -1502,20 +1298,6 @@ class LocalAgentStreamingTests(unittest.IsolatedAsyncioTestCase):
             agent.ensure_local_agent_logged_in("grok")
 
         skipped_log_in_mock.assert_not_called()
-
-    def test_install_command_current_uses_windows_override(self) -> None:
-        install_command = agent._LocalAgentInstallCommand(
-            ("sh", "-c", "install-agent"),
-            "install-agent",
-            windows_override=agent._LocalAgentInstallCommand(
-                ("powershell", "-Command", "Install-Agent"),
-                "Install-Agent",
-            ),
-        )
-
-        with patch("dart.agent.os.name", "nt"):
-            self.assertEqual(install_command.current.command, ("powershell", "-Command", "Install-Agent"))
-            self.assertEqual(install_command.current.display, "Install-Agent")
 
     async def test_read_stream_handles_oversized_jsonl_line(self) -> None:
         reader = asyncio.StreamReader()
