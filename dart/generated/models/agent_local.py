@@ -20,7 +20,6 @@ class AgentLocal:
             * `claude` - CLAUDE
             * `codex` - CODEX
             * `copilot` - COPILOT
-            * `cursor` - CURSOR
             * `devin` - DEVIN
             * `gemini` - GEMINI
             * `grok` - GROK

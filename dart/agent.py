@@ -112,22 +112,6 @@ _CLAUDE_CONTENT_BLOCK_PATHS = (
 )
 _MODEL_PROVIDERS = {"claude": "anthropic", "gemini": "google", "gpt": "openai"}
 _NPM_SHIM_TARGET_RE = re.compile(r'(?:"%_prog%"\s+(.*?)\s*)?"%dp0%\\([^"]+)"\s+%\*')
-_TOOL_NAME_ALIASES = {
-    "createPlanToolCall": "Plan",
-    "deleteToolCall": "Delete",
-    "editToolCall": "Edit",
-    "globToolCall": "Glob",
-    "grepToolCall": "Grep",
-    "lsToolCall": "List",
-    "mcpToolCall": "MCP",
-    "readLintsToolCall": "Read lints",
-    "readTodosToolCall": "Read todos",
-    "readToolCall": "Read",
-    "semSearchToolCall": "Search",
-    "shellToolCall": "Bash",
-    "updateTodosToolCall": "Update todos",
-    "writeToolCall": "Write",
-}
 
 _CLOSE_ERROR_UNAUTHORIZED = "unauthorized"
 _CLOSE_ERROR_AGENT_NOT_FOUND = "agent_not_found"
@@ -154,13 +138,6 @@ class _LocalAgentSetupError(Exception):
 class _LocalAgentInstallCommand:
     command: tuple[str, ...]
     display: str
-    windows_override: "_LocalAgentInstallCommand | None" = None
-
-    @property
-    def current(self) -> "_LocalAgentInstallCommand":
-        if os.name == "nt" and self.windows_override is not None:
-            return self.windows_override
-        return self
 
 
 @dataclass(frozen=True)
@@ -529,14 +506,10 @@ class _LocalAgent:
                 "data.toolName",
                 "data.function.name",
                 "tool_call.name",
-                "tool_call.tool.name",
-                "tool_call.tool.case",
             ),
         )
         if not tool_call_id:
             return []
-        if tool_name:
-            tool_name = _normalized_tool_name(tool_name)
 
         common: dict[str, Any] = {"toolCallId": tool_call_id, "name": tool_name or "tool"}
         if summary:
@@ -557,7 +530,6 @@ class _LocalAgent:
                     "item.content",
                     "data.result",
                     "tool_call.result",
-                    "tool_call.tool.value.result",
                 ),
             )
             if result is None:
@@ -589,7 +561,6 @@ class _LocalAgent:
                     "tool_call.arguments",
                     "tool_call.input",
                     "tool_call.function.arguments",
-                    "tool_call.tool.value.args",
                 ),
             )
             return [{_KIND_KEY: _TOOL_CALL_EVENT_KIND, **common, "args": args or {}}]
@@ -677,15 +648,6 @@ class _LocalAgent:
                             thinking_parts.append(text)
                             thinking_delta_parts.append(text)
                         continue
-                    if value_type == _THINKING_EVENT_KIND:
-                        if value.get("subtype") == "delta":
-                            if text := _nested_string(value, _TEXT_KEY):
-                                thinking_parts.append(text)
-                                thinking_delta_parts.append(text)
-                            continue
-                        if value.get("subtype") == "completed":
-                            await flush_thinking()
-                            continue
                     # Grok has no thought-completed event; use response and activity boundaries.
                     if value_type in {"text", "tool_call", "tool_call_update", "usage", "end", "error"}:
                         await flush_thinking()
@@ -879,36 +841,6 @@ _LOCAL_AGENTS: dict[str, _LocalAgent] = {
         response_phases=("final_answer",),
         login_command=("copilot", "login"),
         login_status_command=("security", "find-generic-password", "-s", "copilot-cli"),
-    ),
-    "cursor": _LocalAgent(
-        display_name="Cursor CLI",
-        start_command=("cursor-agent", "--print", "--force", "--output-format", "stream-json"),
-        install_command=_LocalAgentInstallCommand(
-            ("sh", "-c", "curl https://cursor.com/install -fsS | bash"),
-            "curl https://cursor.com/install -fsS | bash",
-            windows_override=_LocalAgentInstallCommand(
-                (
-                    "powershell",
-                    "-NoProfile",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-Command",
-                    "irm 'https://cursor.com/install?win32=true' | iex",
-                ),
-                "irm 'https://cursor.com/install?win32=true' | iex",
-            ),
-        ),
-        session_id_key="session_id",
-        response_key="result",
-        output_mode="jsonl",
-        failure_response_keys=(),
-        resume_command=("cursor-agent", "--print", "--force", "--output-format", "stream-json", "--resume"),
-        stream_response_keys=False,
-        buffer_thinking_deltas=True,
-        login_command=("cursor-agent", "login"),
-        login_status_command=("cursor-agent", "status", "--format", "json"),
-        login_status_key="isAuthenticated",
-        login_status_confirms_logout=True,
     ),
     "devin": _LocalAgent(
         display_name="Devin CLI",
@@ -1186,10 +1118,6 @@ def _summary_from_value(value: dict[str, Any]) -> list[Any] | None:
     return None
 
 
-def _normalized_tool_name(tool_name: str) -> str:
-    return _TOOL_NAME_ALIASES.get(tool_name, tool_name)
-
-
 def _completed_thinking_snapshot(value: dict[str, Any]) -> dict[str, Any] | None:
     """Keep completed Prime thinking blocks in order, preserving their indices for deduplication."""
     value_type = _nested_string(value, _TYPE_KEY)
@@ -1312,7 +1240,6 @@ def _event_from_content_block(block: dict[str, Any]) -> dict[str, Any] | None:
         tool_name = _tool_name_from_block(block)
         if not tool_call_id or not tool_name:
             return None
-        tool_name = _normalized_tool_name(tool_name)
         event = {
             _KIND_KEY: _TOOL_CALL_EVENT_KIND,
             "toolCallId": tool_call_id,
@@ -1425,15 +1352,13 @@ def _confirm_local_agent_install(local_agent: _LocalAgent) -> bool:
             f"Cannot prompt to install {local_agent.display_name} because stdin is not interactive."
         )
     response = input(
-        f"Install {local_agent.display_name} now?\n\n"
-        f"  {local_agent.install_command.current.display}\n\n"
-        "Proceed? [y/N] "
+        f"Install {local_agent.display_name} now?\n\n  {local_agent.install_command.display}\n\nProceed? [y/N] "
     )
     return response.strip().lower() in {"y", "yes"}
 
 
 def _install_local_agent(local_agent: _LocalAgent, install: AgentInstallPolicy) -> None:
-    install_command = local_agent.install_command.current
+    install_command = local_agent.install_command
     if install == "prompt" and not _confirm_local_agent_install(local_agent):
         raise _LocalAgentSetupError(f"{local_agent.display_name} was not installed.")
 
