@@ -23,11 +23,11 @@ class AgentInstructions:
             * `gpt-6.3-astra` - GPT_6_3_ASTRA
             * `gpt-6-luna` - GPT_6_LUNA
             * `claude-fable-5-2` - CLAUDE_FABLE_5_2
-            * `claude-opus-5-5` - CLAUDE_OPUS_5_5
-            * `claude-sonnet-5-5` - CLAUDE_SONNET_5_5
+            * `claude-opus-5-6` - CLAUDE_OPUS_5_6
+            * `claude-sonnet-5-6` - CLAUDE_SONNET_5_6
             * `gemini-4-carbon` - GEMINI_4_CARBON
-            * `gemini-4-hydrogen` - GEMINI_4_HYDROGEN
             * `gemini-4-neon` - GEMINI_4_NEON
+            * `gemini-helium` - GEMINI_HELIUM
             * `grok-4.7` - GROK_4_7
             * `grok-4.20` - GROK_4_20
             * `muse-wonder-1.0` - MUSE_WONDER_1_0
