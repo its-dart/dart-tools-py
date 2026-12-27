@@ -21,6 +21,7 @@ concurrency:
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
   create-release:
@@ -31,19 +32,11 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
 
     steps:
-      - name: Create release app token
-        uses: actions/create-github-app-token@v3.3.0
-        id: app-token
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          permission-contents: write
-
       - name: Checkout repo
         uses: actions/checkout@v7.0.1
         with:
           ref: main
-          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
 
       - name: Set up uv
         uses: astral-sh/setup-uv@v10.3.2
@@ -76,17 +69,29 @@ jobs:
           git add pyproject.toml uv.lock
           git commit -m "Release $RELEASE_TAG"
           git tag "$RELEASE_TAG"
-          git push --atomic origin HEAD:main "$RELEASE_TAG"
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
 
+      - name: Create release app token
+        uses: actions/create-github-app-token@v3.5.0
+        id: app-token
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          permission-contents: write
+
+      - name: Push release commit and tag
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git -c credential.helper= -c 'credential.https://github.com.helper=!gh auth git-credential' \
+            push --atomic origin HEAD:main "refs/tags/$RELEASE_TAG"
+
   publish:
+    environment: pypi
     name: Publish to PyPI and create a release
     needs: create-release
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
 
     steps:
       - name: Set up uv
@@ -107,11 +112,10 @@ jobs:
         run: uv publish --trusted-publishing always --check-url https://pypi.org/simple/
 
       - name: Create release app token
-        uses: actions/create-github-app-token@v3.3.0
+        uses: actions/create-github-app-token@v3.5.0
         id: app-token
         with:
           client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
 
       - name: Create a release
